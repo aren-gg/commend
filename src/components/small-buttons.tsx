@@ -22,6 +22,18 @@ export function LinkBox({ label, url }: { label: string; url: string }) {
   );
 }
 
+/** A finished message with the link in it, so all that's left is to paste it. */
+export function InviteMessage({ text }: { text: string }) {
+  const [status, setStatus] = useState("");
+  return (
+    <>
+      <div className="message invite">{text}</div>
+      <button className="button big" onClick={() => navigator.clipboard.writeText(text).then(() => setStatus("Copied. Now paste it into a text or an email."), () => setStatus("Your browser blocked copying. Select the message and copy it yourself."))}>Copy message</button>
+      <p role="status">{status}</p>
+    </>
+  );
+}
+
 export function DeleteButton({ token }: { token: string }) {
   const router = useRouter();
   const [error, setError] = useState("");

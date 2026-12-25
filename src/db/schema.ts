@@ -40,4 +40,11 @@ export const recordings = pgTable(
   (t) => [primaryKey({ columns: [t.requestId, t.questionId] })],
 );
 
+/** Counts AI replies, so one person can't use up the free allowance. */
+export const aiUses = pgTable(
+  "ai_uses",
+  { day: text().notNull(), who: text().notNull(), uses: integer().notNull() },
+  (t) => [primaryKey({ columns: [t.day, t.who] })],
+);
+
 export type RequestRow = typeof requests.$inferSelect;

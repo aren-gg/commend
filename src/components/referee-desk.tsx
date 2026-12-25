@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { missing, NO_REFEREE_FIELDS, type ChatMessage, type RefereeFields } from "@/lib/helper";
 import { draftToText, unsupportedDetails } from "@/lib/letter";
 import { ask, firstName, QUESTIONS, type QuestionId } from "@/lib/questions";
 import type { AnswerInput, ApproveInput, DraftSentence, RefereeView, Result } from "@/lib/types";
 import { AnnotatedLetter } from "./annotated-letter";
+import { HelperChat } from "./helper-chat";
 import { Postmark } from "./mark";
 import { Recorder } from "./recorder";
 
@@ -26,6 +28,8 @@ interface Props {
   demo?: boolean;
   /** Recording needs AI to turn speech into text. */
   canRecord?: boolean;
+  /** Lets them talk to the helper instead of answering one question at a time. */
+  chat?: (input: { messages: ChatMessage[]; fields: RefereeFields }) => Promise<Result<{ reply: string; fields: RefereeFields }>>;
   onStage?: (stage: Stage) => void;
   /** Called when someone goes back from the first question. */
   onLeave?: () => void;
@@ -34,9 +38,10 @@ interface Props {
 const OFFLINE = "That didn't go through. Check your connection and try again.";
 
 /** One question at a time, then the letter to check and sign. */
-export function RefereeDesk({ initial, actions, demo = false, canRecord = false, onStage, onLeave }: Props) {
+export function RefereeDesk({ initial, actions, demo = false, canRecord = false, chat, onStage, onLeave }: Props) {
   const [view, setView] = useState(initial);
   const [stage, setStage] = useState<Stage>(initial.status === "drafted" ? "review" : "answer");
+  const [talking, setTalking] = useState(Boolean(chat) && !Object.values(initial.answers).some(Boolean));
   const [at, setAt] = useState(0);
   const [editing, setEditing] = useState(false);
   const [options, setOptions] = useState({ includeRecordings: false, contactOk: false });
@@ -54,7 +59,7 @@ export function RefereeDesk({ initial, actions, demo = false, canRecord = false,
     if (!moved.current) return;
     window.scrollTo({ top: 0, behavior: "instant" });
     top.current?.focus({ preventScroll: true });
-  }, [at, stage, view.status]);
+  }, [at, stage, talking, view.status]);
 
   const move = (nextStage: Stage, nextAt: number) => {
     moved.current = true;
@@ -84,7 +89,7 @@ export function RefereeDesk({ initial, actions, demo = false, canRecord = false,
         <p>{name} can now send your letter to employers. Keep the link to this page in case you change your mind.</p>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="button quiet" disabled={busy} onClick={() => {
-          if (confirm("Take this letter back? Every link to it will stop working.")) run(actions.withdraw, () => { change({ status: "withdrawn" }); setStage("answer"); setAt(0); setJustApproved(false); });
+          if (confirm("Take this letter back? Every link to it will stop working.")) run(actions.withdraw, () => { change({ status: "withdrawn" }); setStage("answer"); setAt(0); setTalking(false); setJustApproved(false); });
         }}>Take the letter back</button>
       </div>
     );
@@ -130,27 +135,52 @@ export function RefereeDesk({ initial, actions, demo = false, canRecord = false,
 
   const q = questions[at];
   const last = at === screens - 1;
-  const next = () => {
-    if (!last) return move("answer", at + 1);
+  const write = () => {
     const { refereeTitle, refereeOrg, answers } = view;
     run(() => actions.save({ refereeTitle, refereeOrg, answers }), ({ draft, draftedBy, letter }) => {
       change({ draft, draftedBy, letter, status: "drafted" });
       setOptions({ includeRecordings: false, contactOk: false });
       setEditing(false);
+      setTalking(false);
       move("review", at);
     });
   };
+  const next = () => (last ? write() : move("answer", at + 1));
+  const intro = at === 0 && !demo && (
+    <div className="notice stack">
+      {view.status === "withdrawn"
+        ? <p>You took this letter back, and the old links no longer work. You can stop here, or answer again and sign a new one.</p>
+        : <p><strong>{view.candidateName} asked you for a reference.</strong> The role is {view.targetRole}. You&apos;ll see the letter before anyone else does, and {name} will be able to read it once you sign. Commend deletes it after six months.</p>}
+      {view.highlight && <p>{name}&apos;s note: {view.highlight}</p>}
+    </div>
+  );
+  const sayNo = at === 0 && !demo && view.status !== "withdrawn" && <button type="button" className="text-button" disabled={busy} onClick={() => {
+    if (confirm(`Say no to this reference? ${name} will see that you declined.`)) run(actions.decline, () => change({ status: "declined" }));
+  }}>I&apos;d rather not write this</button>;
+
+  if (talking && chat) {
+    const fields: RefereeFields = { ...NO_REFEREE_FIELDS, ...view.answers, refereeTitle: view.refereeTitle, refereeOrg: view.refereeOrg };
+    return (
+      <div className="stack wide">
+        {intro}
+        <h1 ref={top} tabIndex={-1} className="question">What was {name} like to work with?</h1>
+        <HelperChat
+          greeting={`Tell me what you remember about ${name}. Quick and messy is fine. I'll ask about anything that's missing, then turn it into a letter for you to check.`}
+          placeholder={`For example: I ran the shop and ${name} worked Saturdays for a year`}
+          fields={fields} send={chat} fallback="answer the questions one at a time"
+          onFields={({ refereeTitle, refereeOrg, ...answers }) => change({ refereeTitle, refereeOrg, answers })}
+        />
+        {error && <p className="error" role="alert">{error}</p>}
+        {missing(fields).length === 0 && <div className="row"><button type="button" className="button big" disabled={busy} onClick={write}>{busy ? "Writing your letter…" : "See the letter"}</button></div>}
+        <button type="button" className="text-button" disabled={busy} onClick={() => { moved.current = true; setTalking(false); }}>I&apos;d rather answer questions one at a time</button>
+        {sayNo}
+      </div>
+    );
+  }
 
   return (
     <form className="stack wide" onSubmit={(e) => { e.preventDefault(); next(); }}>
-      {at === 0 && !demo && (
-        <div className="notice stack">
-          {view.status === "withdrawn"
-            ? <p>You took this letter back, and the old links no longer work. You can stop here, or answer again and sign a new one.</p>
-            : <p><strong>{view.candidateName} asked you for a reference.</strong> The role is {view.targetRole}. You&apos;ll see the letter before anyone else does, and {name} will be able to read it once you sign. Commend deletes it after six months.</p>}
-          {view.highlight && <p>{name}&apos;s note: {view.highlight}</p>}
-        </div>
-      )}
+      {intro}
       <p className="muted">Question {at + 1} of {screens}</p>
       {q ? (
         <>
@@ -187,9 +217,7 @@ export function RefereeDesk({ initial, actions, demo = false, canRecord = false,
         <button className="button big" disabled={busy}>{busy ? "Writing your letter…" : last ? "See the letter" : "Next"}</button>
         {(at > 0 || onLeave) && <button type="button" className="button big quiet" disabled={busy} onClick={() => (at > 0 ? move("answer", at - 1) : onLeave?.())}>Back</button>}
       </div>
-      {at === 0 && !demo && view.status !== "withdrawn" && <button type="button" className="text-button" disabled={busy} onClick={() => {
-        if (confirm(`Say no to this reference? ${name} will see that you declined.`)) run(actions.decline, () => change({ status: "declined" }));
-      }}>I&apos;d rather not write this</button>}
+      {sayNo}
     </form>
   );
 }

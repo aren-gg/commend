@@ -31,7 +31,7 @@ Open http://localhost:3000. `/demo` walks through all three roles with sample da
 | --- | --- |
 | `src/server/references.ts` | All rules for requests, letters and recordings |
 | `src/lib/letter.ts` | Drafting without AI, sentence sources, unsupported details |
-| `src/lib/ai.ts`, `src/lib/email.ts` | The only code that talks to Gemini and Resend |
+| `src/lib/ai.ts`, `src/lib/email.ts` | The only code that talks to AI services and Resend |
 | `src/lib/tokens.ts` | Signed private links |
 | `src/components/referee-desk.tsx` | The referee's screen, shared by the demo and the real flow |
 | `src/db/`, `drizzle/` | Schema and SQL migration |
@@ -54,6 +54,7 @@ To accept real requests, set the values in `.env.example`, then create the table
 
 - The request limits (10 a day per IP address, 3 a day per referee) trust the host to set `X-Forwarded-For`.
 - References are deleted after six months by a daily job (`vercel.json`). Another host needs to call `/api/cleanup` once a day.
+- The helper fills in the forms from a chat. The server drops any detail the person didn't type themselves (`wasSaid` in `src/lib/helper.ts`), and daily limits keep it inside a free AI plan.
 - Voice recording is hidden without a Gemini key, because it needs AI to turn speech into text.
 - Recordings live in Postgres, up to 3 MB each. Move them to object storage before heavy use.
 - Students have no account, so a lost private link can't be recovered.

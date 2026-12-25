@@ -96,6 +96,16 @@ button, input, textarea { font: inherit; color: inherit; }
 .ask [role="status"] { min-height: 1.55em; }
 mark { padding: 0 0.2em; background: var(--mark); color: inherit; }
 
+/* Helper chat */
+.chat { display: grid; gap: 0.75rem; width: 100%; }
+.page .stack + .chat { margin-top: 2rem; }
+.chat-log { display: grid; gap: 0.75rem; align-content: start; min-height: 9rem; max-height: 26rem; overflow-y: auto; padding: 1.25rem; background: var(--air); }
+.chat-log p { max-width: 85%; padding: 0.7rem 1rem; border-radius: 4px; overflow-wrap: anywhere; white-space: pre-line; }
+.chat-log .helper { justify-self: start; background: var(--sheet); }
+.chat-log .person { justify-self: end; background: var(--ink); color: var(--sheet); }
+.chat-box { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.75rem; align-items: end; }
+.chat-box textarea.input { min-height: 4.75rem; max-height: 12rem; }
+
 /* App pages */
 .page { padding-block: clamp(2.5rem, 5vw, 4.5rem); }
 .page h1 { font-size: clamp(2.125rem, 1.6rem + 2.2vw, 3.25rem); max-width: 20ch; }
@@ -147,6 +157,7 @@ h1:focus, .demo-top p:focus { outline: none; }
 .stack > .row { width: 100%; }
 .message { width: 100%; padding: 1.5rem; background: var(--air); color: var(--ink); font: 400 1.375rem/1.5 var(--serif); }
 .message .hand { margin-top: 0.5rem; font: 400 2.5rem/1 var(--hand); }
+.message.invite { font-size: 1.1875rem; white-space: pre-line; overflow-wrap: anywhere; }
 .demo-end { margin-top: 3rem; }
 
 @media (max-width: 60rem) {

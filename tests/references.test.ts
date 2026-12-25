@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const ai = vi.hoisted(() => ({ draftWithAi: vi.fn(), transcribe: vi.fn() }));
+const ai = vi.hoisted(() => ({ draftWithAi: vi.fn(), transcribe: vi.fn(), chatWithStudent: vi.fn(), chatWithReferee: vi.fn() }));
 vi.mock("@/lib/ai", () => ai);
+const dns = vi.hoisted(() => ({ domainExists: vi.fn() }));
+vi.mock("@/lib/email-domain", () => dns);
 
 import { eq } from "drizzle-orm";
+import { NO_REFEREE_FIELDS, NO_STUDENT_FIELDS } from "@/lib/helper";
 import { db } from "@/db";
 import { requests } from "@/db/schema";
 import * as refs from "@/server/references";
@@ -30,6 +33,7 @@ async function create() {
 beforeEach(() => {
   ai.draftWithAi.mockResolvedValue(null);
   ai.transcribe.mockResolvedValue(null);
+  dns.domainExists.mockResolvedValue(true);
 });
 
 describe("reference requests", () => {
@@ -105,5 +109,37 @@ describe("reference requests", () => {
     expect(await refs.createRequest({ ...input(), candidateName: "Win at https://bad.example" }, "a")).toMatchObject({ ok: false });
     for (let i = 0; i < 10; i++) expect(await refs.createRequest(input(), "busy")).toMatchObject({ ok: true });
     expect(await refs.createRequest(input(), "busy")).toMatchObject({ ok: false });
+  });
+  it("refuses gibberish and made-up email addresses, and tidies names", async () => {
+    expect(await refs.createRequest({ ...input(), candidateName: "asdfgh" }, "mash")).toMatchObject({ ok: false });
+    expect(await refs.createRequest({ ...input(), targetRole: "sdfghj kjhgf" }, "mash")).toMatchObject({ ok: false });
+    dns.domainExists.mockResolvedValue(false);
+    expect(await refs.createRequest(input(), "mash")).toMatchObject({ ok: false });
+    dns.domainExists.mockResolvedValue(true);
+    const made = await refs.createRequest({ ...input(), candidateName: "priya shah" }, "mash");
+    expect(made.ok && (await refs.studentView(made.token))?.candidateName).toBe("Priya Shah");
+  });
+});
+
+describe("the helper", () => {
+  const said = (text: string) => ({ messages: [{ from: "person", text }], fields: { ...NO_STUDENT_FIELDS } });
+  const reply = { ...NO_STUDENT_FIELDS, reply: "Thanks!" };
+  it("keeps what the person said and drops what the AI made up", async () => {
+    ai.chatWithStudent.mockResolvedValue({ ...reply, candidateName: "tess example", refereeName: "Omar Sample", refereeEmail: "omar@guess.com" });
+    expect(await refs.studentChat(said("im tess example"), "one")).toEqual({ ok: true, reply: "Thanks!", fields: { ...NO_STUDENT_FIELDS, candidateName: "Tess Example" } });
+  });
+  it("fails gently when the AI is down, and stops at the daily limit", async () => {
+    ai.chatWithStudent.mockRejectedValueOnce(new Error("busy"));
+    expect(await refs.studentChat(said("hi"), "two")).toMatchObject({ ok: false });
+    ai.chatWithStudent.mockResolvedValue(reply);
+    for (let i = 0; i < 39; i++) expect(await refs.studentChat(said("hi"), "two")).toMatchObject({ ok: true });
+    expect(await refs.studentChat(said("hi"), "two")).toMatchObject({ ok: false });
+  });
+  it("only talks to the referee through their own link", async () => {
+    const t = await create();
+    const chat = { messages: [{ from: "person", text: "hi" }], fields: { ...NO_REFEREE_FIELDS } };
+    ai.chatWithReferee.mockResolvedValue({ ...NO_REFEREE_FIELDS, reply: "Hello!" });
+    expect(await refs.refereeChat(t.student, chat)).toMatchObject({ ok: false });
+    expect(await refs.refereeChat(t.referee, chat)).toMatchObject({ ok: true });
   });
 });

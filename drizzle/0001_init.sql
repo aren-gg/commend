@@ -33,3 +33,10 @@ CREATE TABLE IF NOT EXISTS recordings (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (request_id, question_id)
 );
+
+CREATE TABLE IF NOT EXISTS ai_uses (
+  day text NOT NULL,
+  who text NOT NULL,
+  uses integer NOT NULL,
+  PRIMARY KEY (day, who)
+);

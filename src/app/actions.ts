@@ -6,9 +6,16 @@ import type { AnswerInput, ApproveInput } from "@/lib/types";
 
 // Each function checks the signed token it is given, so none of these trust the page that called them.
 
+const client = async () => (await headers()).get("x-forwarded-for")?.split(",")[0].trim() || "local";
+
 export async function createRequestAction(input: unknown) {
-  const h = await headers();
-  return references.createRequest(input, h.get("x-forwarded-for")?.split(",")[0].trim() || "local");
+  return references.createRequest(input, await client());
+}
+export async function studentChatAction(input: unknown) {
+  return references.studentChat(input, await client());
+}
+export async function refereeChatAction(token: string, input: unknown) {
+  return references.refereeChat(token, input);
 }
 export async function deleteRequestAction(token: string) {
   return references.deleteRequest(token);

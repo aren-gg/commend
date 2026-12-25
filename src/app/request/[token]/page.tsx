@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { longDate } from "@/components/mark";
-import { DeleteButton, LinkBox } from "@/components/small-buttons";
+import { firstName } from "@/lib/questions";
+import { DeleteButton, InviteMessage, LinkBox } from "@/components/small-buttons";
 import { studentView } from "@/server/references";
 
 export const metadata: Metadata = { title: "Your reference", robots: { index: false } };
@@ -11,7 +12,7 @@ export default async function StudentPage({ params }: { params: Promise<{ token:
   if (!view) notFound();
   const { refereeName } = view;
   const text = {
-    invited: [`Waiting for ${refereeName}`, view.delivery === "email" ? `Commend emailed them at ${view.refereeEmail}. Reload this page to see changes.` : "Copy this link and send it to them in a text or an email. It's for them to fill in, so don't open it yourself. Come back to this page to see when they've signed."],
+    invited: [`Waiting for ${refereeName}`, view.delivery === "email" ? `Commend emailed them at ${view.refereeEmail}. Reload this page to see changes.` : "Your message is ready. Copy it and send it in a text or an email. The link is for them to fill in, so don't open it yourself. Come back to this page to see when they've signed."],
     drafted: [`${refereeName} is working on it`, "They've started. You'll see the letter here once they approve it."],
     approved: [`${refereeName} approved your letter`, "Send this link with your application. Anyone who has it can read the letter."],
     declined: [`${refereeName} declined`, "It happens, often because of time or company rules. Try asking someone else."],
@@ -22,7 +23,13 @@ export default async function StudentPage({ params }: { params: Promise<{ token:
       <div className="stack">
         <h1>{text[0]}</h1>
         <p>{text[1]}</p>
-        {view.inviteUrl && <LinkBox label={`Link for ${refereeName}`} url={view.inviteUrl} />}
+        {view.inviteUrl && view.status === "invited" && <InviteMessage text={[
+          `Hi ${firstName(refereeName)}, it's ${view.candidateName}. I'm applying for a job (${view.targetRole}), and I'd love to have you as a reference.`,
+          view.highlight && `In case it helps you remember: ${view.highlight}`,
+          `It only takes a few minutes. You answer a few questions, and it writes the letter for you to check:\n${view.inviteUrl}`,
+          "If you're busy or would rather not, that's completely fine. Thank you!",
+        ].filter(Boolean).join("\n\n")} />}
+        {view.inviteUrl && view.status !== "invited" && <LinkBox label={`Link for ${refereeName}`} url={view.inviteUrl} />}
         {view.letterUrl && <><LinkBox label="Link for employers" url={view.letterUrl} /><a href={view.letterUrl}>Read the letter</a></>}
       </div>
       <div className="panel">

@@ -1,12 +1,15 @@
 import { and, count, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { recordings, requests, type RequestRow } from "@/db/schema";
-import { draftWithAi, transcribe } from "@/lib/ai";
-import { canEmail, config } from "@/lib/config";
+import { aiUses, recordings, requests, type RequestRow } from "@/db/schema";
+import { chatWithReferee, chatWithStudent, draftWithAi, transcribe } from "@/lib/ai";
+import { canEmail, canUseAi, config } from "@/lib/config";
 import { sendApproved, sendInvite } from "@/lib/email";
+import { domainExists } from "@/lib/email-domain";
+import { MAX_MESSAGE, MAX_MESSAGES, REFEREE_FIELDS, STUDENT_FIELDS, wasSaid, type RefereeFields, type StudentFields } from "@/lib/helper";
 import { draftToText, draftVerbatim } from "@/lib/letter";
 import { ask, isQuestionId, QUESTIONS, type QuestionId } from "@/lib/questions";
+import { looksLikeName, looksLikeText, tidyName, tidyPlace, tidyRole } from "@/lib/tidy";
 import { anonymise, idFrom, newId, sign, verify, type TokenRole } from "@/lib/tokens";
 import type { DraftSentence, LetterView, RefereeView, Result, Status } from "@/lib/types";
 
@@ -19,19 +22,23 @@ const AUDIO_TYPES = ["audio/webm", "audio/mp4", "audio/ogg"];
 
 const fail = (error: string) => ({ ok: false as const, error });
 
-/** Names go into emails, so no links or line breaks. */
-const name = (label: string) =>
+/** One line of text. These go into emails, so no links or line breaks. */
+const line = (label: string) =>
   z.string().trim().min(2, `Enter ${label}.`).max(80, `Keep ${label} under 80 characters.`)
     .regex(/^[^\r\n<>]*$/, `Remove the line breaks or symbols from ${label}.`)
     .refine((v) => !/:\/\/|www\.|\.[a-z]{2,}\//i.test(v), `Remove the link from ${label}.`);
+
+const name = (label: string) => line(label).refine(looksLikeName, `Check ${label}. It should be a real name, without numbers or symbols.`).transform(tidyName);
+const role = (label: string) => line(label).refine(looksLikeText, `Check ${label}. It doesn't look like real words.`).transform(tidyRole);
+const place = (label: string) => line(label).refine(looksLikeText, `Check ${label}. It doesn't look like real words.`).transform(tidyPlace);
 
 const CreateSchema = z
   .object({
     candidateName: name("your name"),
     /** Only needed when Commend sends the emails. */
     candidateEmail: z.union([z.literal(""), z.email("Enter your email address.").max(200).toLowerCase()]).default(""),
-    targetRole: name("the role you're applying for"),
-    highlight: z.string().trim().max(400, "Keep your note under 400 characters."),
+    targetRole: role("the role you're applying for"),
+    highlight: z.string().trim().max(400, "Keep your note under 400 characters.").refine((v) => !v || looksLikeText(v), "Check what you did together. It doesn't look like real words."),
     refereeName: name("their name"),
     refereeEmail: z.email("Enter their email address.").max(200).toLowerCase(),
     delivery: z.enum(["email", "link"]),
@@ -39,10 +46,10 @@ const CreateSchema = z
   .refine((v) => v.candidateEmail !== v.refereeEmail, "Their email address needs to be different from yours.")
   .refine((v) => v.delivery === "link" || v.candidateEmail !== "", "Enter your email address.");
 
-const answer = z.string().trim().max(2000, "Keep each answer under 2,000 characters.");
+const answer = z.string().trim().max(2000, "Keep each answer under 2,000 characters.").refine((v) => !v || looksLikeText(v), "One of your answers doesn't look like real words. Go back and check it.");
 const AnswerSchema = z.object({
-  refereeTitle: name("your job title"),
-  refereeOrg: name("your organisation"),
+  refereeTitle: role("your job title"),
+  refereeOrg: place("your organisation"),
   answers: z.object(Object.fromEntries(QUESTIONS.map((q) => [q.id, answer.optional()])) as Record<QuestionId, z.ZodOptional<typeof answer>>),
 });
 
@@ -71,6 +78,7 @@ export async function createRequest(input: unknown, client: string): Promise<Res
   if (!parsed.success) return firstIssue(parsed.error);
   const data = parsed.data;
   if (data.delivery === "email" && !canEmail()) return fail("Email isn't set up here. Choose to share the link yourself.");
+  if (!(await domainExists(data.refereeEmail))) return fail(`Check their email address. We can't find "${data.refereeEmail.split("@")[1]}".`);
 
   const database = await db();
   const creatorHash = anonymise(client);
@@ -90,9 +98,77 @@ export async function createRequest(input: unknown, client: string): Promise<Res
   return { ok: true, token: sign("student", id) };
 }
 
+const today = () => new Date().toISOString().slice(0, 10);
+const AI_USES_A_DAY = 250; // The whole site, a little over what the free models allow.
+
+/** Counts this use, and says whether there is any allowance left today. */
+async function mayUseAi(who: string, limit: number): Promise<boolean> {
+  const database = await db();
+  const add = (key: string) => database.insert(aiUses).values({ day: today(), who: key, uses: 1 })
+    .onConflictDoUpdate({ target: [aiUses.day, aiUses.who], set: { uses: sql`${aiUses.uses} + 1` } }).returning({ uses: aiUses.uses });
+  const [mine] = await add(anonymise(who));
+  if (mine.uses > limit) return false;
+  const [all] = await add("everyone");
+  return all.uses <= AI_USES_A_DAY;
+}
+
+const fieldsOf = <K extends string>(keys: readonly K[]) => z.object(Object.fromEntries(keys.map((k) => [k, z.string().max(2000)])) as Record<K, z.ZodString>);
+const ChatSchema = z.array(z.object({ from: z.enum(["person", "helper"]), text: z.string().trim().min(1).max(MAX_MESSAGE) })).min(1).max(MAX_MESSAGES)
+  .refine((m) => m[m.length - 1].from === "person");
+const StudentChat = z.object({ messages: ChatSchema, fields: fieldsOf(STUDENT_FIELDS) });
+const RefereeChat = z.object({ messages: ChatSchema, fields: fieldsOf(REFEREE_FIELDS) });
+const NO_HELPER = "The helper can't answer right now.";
+
+type Reply<F> = Result<{ reply: string; fields: F }>;
+
+/** Takes the AI's fields, except any the person never said. */
+function accept<F extends Record<string, string>>(before: F, answer: F & { reply: string }, messages: z.infer<typeof ChatSchema>): Reply<F> {
+  const said = messages.filter((m) => m.from === "person").map((m) => m.text).join("\n");
+  const fields = Object.fromEntries(Object.keys(before).map((key) => {
+    const value = answer[key].trim();
+    return [key, value && wasSaid(key, value, said) ? value : before[key]];
+  })) as F;
+  return answer.reply.trim() ? { ok: true, reply: answer.reply.trim(), fields } : fail(NO_HELPER);
+}
+
+export async function studentChat(input: unknown, client: string): Promise<Reply<StudentFields>> {
+  const parsed = StudentChat.safeParse(input);
+  if (!parsed.success || !config.isLive || !canUseAi() || !(await mayUseAi(client, 40))) return fail(NO_HELPER);
+  const { messages, fields } = parsed.data;
+  try {
+    const result = accept(fields, await chatWithStudent(messages, fields), messages);
+    if (!result.ok) return result;
+    const f = result.fields;
+    // Drop anything the form would refuse, so the helper asks for it again.
+    if (!looksLikeName(f.candidateName)) f.candidateName = "";
+    if (!looksLikeName(f.refereeName)) f.refereeName = "";
+    if (!looksLikeText(f.targetRole)) f.targetRole = "";
+    if (!z.email().safeParse(f.refereeEmail).success) f.refereeEmail = "";
+    return { ...result, fields: { ...f, candidateName: tidyName(f.candidateName), refereeName: tidyName(f.refereeName), targetRole: tidyRole(f.targetRole) } };
+  } catch {
+    return fail(NO_HELPER);
+  }
+}
+
+export async function refereeChat(token: string, input: unknown): Promise<Reply<RefereeFields>> {
+  const r = await find("referee", token);
+  if (!r || !OPEN.includes(r.status)) return fail("This link no longer works.");
+  const parsed = RefereeChat.safeParse(input);
+  if (!parsed.success || !canUseAi() || !(await mayUseAi(`chat ${r.id}`, 40))) return fail(NO_HELPER);
+  const { messages, fields } = parsed.data;
+  try {
+    const result = accept(fields, await chatWithReferee(messages, fields, r), messages);
+    return result.ok ? { ...result, fields: { ...result.fields, refereeTitle: tidyRole(result.fields.refereeTitle), refereeOrg: tidyPlace(result.fields.refereeOrg) } } : result;
+  } catch {
+    return fail(NO_HELPER);
+  }
+}
+
 /** Recordings go with their request. */
 export async function deleteExpired(): Promise<void> {
-  await (await db()).delete(requests).where(lt(requests.createdAt, expiry()));
+  const database = await db();
+  await database.delete(requests).where(lt(requests.createdAt, expiry()));
+  await database.delete(aiUses).where(lt(aiUses.day, today()));
 }
 
 export async function studentView(token: string) {
@@ -105,6 +181,7 @@ export async function studentView(token: string) {
     refereeName: r.refereeName,
     refereeEmail: r.refereeEmail,
     targetRole: r.targetRole,
+    highlight: r.highlight,
     delivery: r.delivery,
     // An emailed invitation is never shown to the student: that is what makes it worth something to employers.
     inviteUrl: r.delivery === "link" && OPEN.includes(r.status) ? `${config.baseUrl}/refer/${sign("referee", r.id)}` : null,
@@ -145,7 +222,7 @@ export async function saveAnswers(token: string, input: unknown): Promise<Result
   const database = await db();
   const open = and(eq(requests.id, r.id), inArray(requests.status, OPEN));
   await database.update(requests).set({ ...referee, answers }).where(open);
-  const written = await draftWithAi(r.candidateName, answers);
+  const written = canUseAi() && (await mayUseAi(`letter ${r.id}`, 10)) ? await draftWithAi(r.candidateName, answers) : null;
   const draft = written ?? draftVerbatim(answers);
   const draftedBy = written ? ("ai" as const) : ("verbatim" as const);
   const letter = draftToText(draft);
