@@ -13,11 +13,11 @@ export function Mark({ size = 34 }: { size?: number }) {
 const format = (date: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", ...options }).format(new Date(date));
 export const longDate = (date: string) => format(date, { day: "numeric", month: "long", year: "numeric" });
 
-/** Appears only on letters a referee has approved. */
+/** Appears only on letters that have been signed. */
 export function Postmark({ date, lands = false }: { date: string; lands?: boolean }) {
   const id = useId();
   return (
-    <svg className={`postmark${lands ? " lands" : ""}`} viewBox="0 0 200 116" role="img" aria-label={`Approved by the referee on ${longDate(date)}`}>
+    <svg className={`postmark${lands ? " lands" : ""}`} viewBox="0 0 200 116" role="img" aria-label={`Signed on ${longDate(date)}`}>
       <g fill="none" stroke="currentColor" strokeWidth="2.2">
         <circle cx="58" cy="58" r="54" />
         <circle cx="58" cy="58" r="35" strokeWidth="1.4" />
@@ -25,7 +25,7 @@ export function Postmark({ date, lands = false }: { date: string; lands?: boolea
         <path id={id} d="M58 58m-41.5 0a41.5 41.5 0 1 1 83 0a41.5 41.5 0 1 1-83 0" stroke="none" />
       </g>
       <g fill="currentColor" fontFamily="var(--sans)" fontWeight="700" textAnchor="middle">
-        <text fontSize="11.5" textAnchor="start"><textPath href={`#${id}`} textLength="254">APPROVED BY REFEREE  ✶  COMMEND  ✶ </textPath></text>
+        <text fontSize="11.5" textAnchor="start"><textPath href={`#${id}`} textLength="254">READ AND SIGNED  ✶  COMMEND  ✶ </textPath></text>
         <text x="58" y="55" fontSize="17">{format(date, { day: "numeric", month: "short" })}</text>
         <text x="58" y="73" fontSize="15">{format(date, { year: "numeric" })}</text>
       </g>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Hedvig_Letters_Serif, Reenie_Beanie, Schibsted_Grotesk } from "next/font/google";
 import Link from "next/link";
 import { Mark } from "@/components/mark";
+import { config } from "@/lib/config";
 import "./globals.css";
 
 const ui = Schibsted_Grotesk({ variable: "--font-ui", subsets: ["latin"] });
@@ -10,7 +11,7 @@ const hand = Reenie_Beanie({ variable: "--font-hand", subsets: ["latin"], weight
 
 export const metadata: Metadata = {
   title: { default: "Commend: references from people who know your work", template: "%s | Commend" },
-  description: "Ask someone you've worked with for a reference. They answer a few questions, approve the letter, and you share one private link with employers.",
+  description: "Ask someone you've worked with for a reference. They answer a few questions and sign the letter. You send employers the link.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -22,14 +23,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Link href="/" className="brand"><Mark /> Commend</Link>
             <nav aria-label="Main">
               <Link href="/demo">Demo</Link>
-              <Link href="/request">Ask for a reference</Link>
+              {config.isLive && <Link href="/request">Ask for a reference</Link>}
             </nav>
           </div>
         </header>
         <main>{children}</main>
         <footer className="site-footer">
           <div className="wrap">
-            <p>Commend passes on what a referee wrote and approved. It doesn&apos;t check identity or confirm employment.</p>
+            <p>Commend doesn&apos;t check who people are or where they worked.</p>
             <p>Started as a team hackathon project.</p>
           </div>
         </footer>

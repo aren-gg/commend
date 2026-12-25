@@ -20,6 +20,12 @@ export function AnnotatedLetter({ letter, draft, answers, candidateName, childre
   const [p, s] = active.split("-").map(Number);
   const source = paragraphs[p]?.[s]?.source;
   const question = QUESTIONS.find((q) => q.id === source);
+  const note = (
+    <>
+      <span className="note-q">{question ? ask(question.label, candidateName) : "Changed by hand"}</span>
+      {source && <span className="note-a">{answers[source]}</span>}
+    </>
+  );
   return (
     <div className="annotated">
       <div className="letter">
@@ -30,16 +36,15 @@ export function AnnotatedLetter({ letter, draft, answers, candidateName, childre
                 <button type="button" className="sentence" aria-pressed={active === `${i}-${j}`} onClick={() => setActive(`${i}-${j}`)}>
                   {sentence.text}
                 </button>{" "}
+                {/* On phones the note opens under its sentence. On wider screens it sits in the margin. */}
+                {active === `${i}-${j}` && <span className="note inline" aria-live="polite">{note}</span>}
               </Fragment>
             ))}
           </p>
         ))}
         {children}
       </div>
-      <aside className="note" aria-live="polite">
-        <p className="note-q">{question ? ask(question.label, candidateName) : "Edited by the referee"}</p>
-        {source && <p className="note-a">{answers[source]}</p>}
-      </aside>
+      <aside className="note margin" aria-live="polite">{note}</aside>
     </div>
   );
 }

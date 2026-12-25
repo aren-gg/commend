@@ -1,162 +1,194 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
-import { unsupportedDetails } from "@/lib/letter";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { draftToText, unsupportedDetails } from "@/lib/letter";
 import { ask, firstName, QUESTIONS, type QuestionId } from "@/lib/questions";
 import type { AnswerInput, ApproveInput, DraftSentence, RefereeView, Result } from "@/lib/types";
 import { AnnotatedLetter } from "./annotated-letter";
 import { Postmark } from "./mark";
 import { Recorder } from "./recorder";
 
+type Stage = "answer" | "review";
+
 export interface RefereeActions {
   save: (input: AnswerInput) => Promise<Result<{ draft: DraftSentence[]; draftedBy: "ai" | "verbatim"; letter: string }>>;
-  approve: (input: ApproveInput) => Promise<Result>;
+  approve: (input: ApproveInput & Pick<RefereeView, "draftedBy">) => Promise<Result>;
   decline: () => Promise<Result>;
   withdraw: () => Promise<Result>;
   saveRecording: (question: QuestionId, audio: Blob) => Promise<Result<{ url: string; transcript: string | null }>>;
   deleteRecording: (question: QuestionId) => Promise<Result>;
 }
 
+interface Props {
+  initial: RefereeView;
+  actions: RefereeActions;
+  /** Asks only the questions that are already filled in, and leaves out everything optional. */
+  demo?: boolean;
+  onStage?: (stage: Stage) => void;
+  /** Called when someone goes back from the first question. */
+  onLeave?: () => void;
+}
+
 const OFFLINE = "That didn't go through. Check your connection and try again.";
 
-export function RefereeDesk({ initial, actions }: { initial: RefereeView; actions: RefereeActions }) {
+/** One question at a time, then the letter to check and sign. */
+export function RefereeDesk({ initial, actions, demo = false, onStage, onLeave }: Props) {
   const [view, setView] = useState(initial);
-  const [step, setStep] = useState<"answer" | "review">(initial.status === "drafted" ? "review" : "answer");
+  const [stage, setStage] = useState<Stage>(initial.status === "drafted" ? "review" : "answer");
+  const [at, setAt] = useState(0);
   const [editing, setEditing] = useState(false);
-  const [approval, setApproval] = useState({ includeRecordings: false, contactOk: false, confirmed: false });
+  const [options, setOptions] = useState({ includeRecordings: false, contactOk: false });
   const [error, setError] = useState("");
   const [justApproved, setJustApproved] = useState(false);
   const [busy, startTransition] = useTransition();
   const top = useRef<HTMLHeadingElement>(null);
+  const moved = useRef(false);
   const name = firstName(view.candidateName);
+  const questions = demo ? QUESTIONS.filter((q) => initial.answers[q.id]) : QUESTIONS;
+  const screens = questions.length + (demo ? 0 : 1); // Real letters also ask for a job title.
   const change = (part: Partial<RefereeView>) => setView((v) => ({ ...v, ...part }));
+
+  useEffect(() => {
+    if (!moved.current) return;
+    window.scrollTo({ top: 0, behavior: "instant" });
+    top.current?.focus({ preventScroll: true });
+  }, [at, stage, view.status]);
+
+  const move = (nextStage: Stage, nextAt: number) => {
+    moved.current = true;
+    setError("");
+    setAt(nextAt);
+    if (nextStage !== stage) { setStage(nextStage); onStage?.(nextStage); }
+  };
 
   function run<T extends object>(action: () => Promise<Result<T>>, done: (result: { ok: true } & T) => void) {
     setError("");
     startTransition(async () => {
       const result = await action().catch(() => ({ ok: false as const, error: OFFLINE }));
       if (!result.ok) return setError(result.error);
+      moved.current = true;
       done(result);
-      requestAnimationFrame(() => {
-        top.current?.focus({ preventScroll: true });
-        top.current?.scrollIntoView({ block: "center" });
-      });
     });
   }
 
   if (view.status === "declined") {
-    return <div className="stack"><h1 ref={top} tabIndex={-1}>You declined this reference</h1><p>{name} can see that you declined. Nothing you wrote will be shared.</p></div>;
+    return <div className="stack"><h1 ref={top} tabIndex={-1}>You said no to this one</h1><p>{name} can see that you declined. Nothing you wrote will be shared.</p></div>;
   }
   if (view.status === "approved") {
     return (
       <div className="stack">
         {justApproved && <Postmark date={new Date().toISOString()} lands />}
-        <h1 ref={top} tabIndex={-1}>You approved this letter</h1>
-        <p>{name} can now share it with employers. Keep this page&apos;s link in case you change your mind.</p>
+        <h1 ref={top} tabIndex={-1}>Signed. Thank you</h1>
+        <p>{name} can now send your letter to employers. Keep the link to this page in case you change your mind.</p>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="button quiet" disabled={busy} onClick={() => {
-          if (confirm("Withdraw this letter? Every link to it will stop working.")) run(actions.withdraw, () => { change({ status: "withdrawn" }); setStep("answer"); setJustApproved(false); });
-        }}>Withdraw letter</button>
+          if (confirm("Take this letter back? Every link to it will stop working.")) run(actions.withdraw, () => { change({ status: "withdrawn" }); setStage("answer"); setAt(0); setJustApproved(false); });
+        }}>Take the letter back</button>
       </div>
     );
   }
 
-  const hasRecordings = Object.values(view.recordings).some(Boolean);
-
-  if (step === "review") {
+  if (stage === "review") {
+    const hasRecordings = Object.values(view.recordings).some(Boolean);
     const details = unsupportedDetails(view.letter, [...Object.values(view.answers), view.candidateName, view.refereeName, view.refereeTitle, view.refereeOrg]);
     return (
-      <>
-        <div className="stack">
-          <h1 ref={top} tabIndex={-1}>Read it before anyone else does</h1>
-          <p>{view.draftedBy === "ai" ? "AI arranged your answers into this letter." : "This letter is your answers as you wrote them."} {editing ? "Change anything you like." : "Select a sentence to see the answer it came from."}</p>
-        </div>
-        <div className="form">
-          {editing ? (
-            <div className="field"><label htmlFor="letter">Letter</label>
-              <textarea id="letter" className="input letter" value={view.letter} maxLength={6000} onChange={(e) => change({ letter: e.target.value })} /></div>
-          ) : (
-            <div className="sheet">
-              <AnnotatedLetter letter={view.letter} draft={view.draft} answers={view.answers} candidateName={view.candidateName}>
-                <p className="signature"><span className="hand">{view.refereeName}</span>{view.refereeTitle}, {view.refereeOrg}</p>
-              </AnnotatedLetter>
-            </div>
-          )}
-          {details.length > 0 && <p className="notice">These details aren&apos;t in your answers, so check that they&apos;re right: {details.join(", ")}</p>}
-          <div className="row">
-            <button type="button" className="button quiet" onClick={() => setEditing(!editing)}>{editing ? "Preview letter" : "Edit letter"}</button>
-            <button type="button" className="text-button" onClick={() => setStep("answer")}>Back to your answers</button>
+      <div className="stack wide">
+        <h1 ref={top} tabIndex={-1}>{editing ? "Change anything you like" : "Does this sound right?"}</h1>
+        {!editing && <p>{view.letter !== draftToText(view.draft) ? "This is the letter with your changes." : view.draftedBy === "ai" ? "AI turned your answers into this letter." : "This letter uses your answers as you wrote them."} Choose a sentence to see the answer it came from.</p>}
+        {editing ? (
+          <textarea aria-label="Letter" className="input letter" value={view.letter} maxLength={6000} onChange={(e) => change({ letter: e.target.value })} />
+        ) : (
+          <div className="sheet">
+            <AnnotatedLetter letter={view.letter} draft={view.draft} answers={view.answers} candidateName={view.candidateName}>
+              <p className="signature">{view.refereeName}<br />{view.refereeTitle}, {view.refereeOrg}</p>
+            </AnnotatedLetter>
           </div>
+        )}
+        {details.length > 0 && <p className="notice">These weren&apos;t in your answers, so check that they&apos;re right: {details.join(", ")}</p>}
+        {!demo && !editing && (
           <fieldset>
-            <legend>Before you approve</legend>
-            {hasRecordings && <Check checked={approval.includeRecordings} onChange={(v) => setApproval({ ...approval, includeRecordings: v })}>Let employers play my recordings</Check>}
-            <Check checked={approval.contactOk} onChange={(v) => setApproval({ ...approval, contactOk: v })}>Show employers my email address so they can contact me</Check>
-            <Check checked={approval.confirmed} onChange={(v) => setApproval({ ...approval, confirmed: v })}>This letter is true and it&apos;s my own view of {name}</Check>
+            {hasRecordings && <Check checked={options.includeRecordings} onChange={(v) => setOptions({ ...options, includeRecordings: v })}>Let employers play my recordings (optional)</Check>}
+            <Check checked={options.contactOk} onChange={(v) => setOptions({ ...options, contactOk: v })}>Show employers my email address (optional)</Check>
           </fieldset>
-          {error && <p className="error" role="alert">{error}</p>}
-          <div><button className="button" disabled={busy} onClick={() => run(() => actions.approve({ ...approval, letter: view.letter }), () => { setJustApproved(true); change({ status: "approved" }); })}>{busy ? "Approving…" : "Approve letter"}</button></div>
-        </div>
-      </>
+        )}
+        {error && <p className="error" role="alert">{error}</p>}
+        {editing ? <button type="button" className="button big" onClick={() => setEditing(false)}>Done</button> : (
+          <>
+            <div className="row">
+              <button type="button" className="button big" disabled={busy} onClick={() => run(() => actions.approve({ ...options, confirmed: true, letter: view.letter, draftedBy: view.draftedBy }), () => { setJustApproved(true); change({ status: "approved" }); })}>{busy ? "Signing…" : "Yes, sign it"}</button>
+              <button type="button" className="button big quiet" onClick={() => setEditing(true)}>Change the words</button>
+            </div>
+            <p className="muted">By signing, you&apos;re saying this letter is true and it&apos;s your own view of {name}.</p>
+            <button type="button" className="text-button" onClick={() => move("answer", screens - 1)}>Back to your answers</button>
+          </>
+        )}
+      </div>
     );
   }
 
+  const q = questions[at];
+  const last = at === screens - 1;
+  const next = () => {
+    if (!last) return move("answer", at + 1);
+    const { refereeTitle, refereeOrg, answers } = view;
+    run(() => actions.save({ refereeTitle, refereeOrg, answers }), ({ draft, draftedBy, letter }) => {
+      change({ draft, draftedBy, letter, status: "drafted" });
+      setOptions({ includeRecordings: false, contactOk: false });
+      setEditing(false);
+      move("review", at);
+    });
+  };
+
   return (
-    <>
-      <div className="stack">
-        <h1 ref={top} tabIndex={-1}>{view.status === "withdrawn" ? "You withdrew this letter" : `${view.candidateName} asked you for a reference`}</h1>
-        {view.status === "withdrawn" && <p>The old links no longer work. You can stop here, or change your answers and approve a new letter.</p>}
-        <p>They&apos;re applying for: {view.targetRole}. Answer in your own words, and you&apos;ll see the letter before you approve it. {name} will be able to read the approved letter.</p>
-        {view.highlight && <p className="notice">{name}&apos;s note: {view.highlight}</p>}
-      </div>
-      <form className="form" onSubmit={(e) => {
-        e.preventDefault();
-        const { refereeTitle, refereeOrg, answers } = view;
-        run(() => actions.save({ refereeTitle, refereeOrg, answers }), ({ draft, draftedBy, letter }) => {
-          change({ draft, draftedBy, letter, status: "drafted" });
-          setApproval({ includeRecordings: false, contactOk: false, confirmed: false });
-          setEditing(false);
-          setStep("review");
-        });
-      }}>
-        <fieldset>
-          <legend>You, {view.refereeName}</legend>
-          <div className="pair">
-            <div className="field"><label htmlFor="title">Your job title</label><input id="title" className="input" required maxLength={80} autoComplete="organization-title" value={view.refereeTitle} onChange={(e) => change({ refereeTitle: e.target.value })} /></div>
-            <div className="field"><label htmlFor="org">Where you worked with {name}</label><input id="org" className="input" required maxLength={80} autoComplete="organization" value={view.refereeOrg} onChange={(e) => change({ refereeOrg: e.target.value })} /></div>
-          </div>
-        </fieldset>
-        {QUESTIONS.map((q) => {
-          const label = ask(q.label, view.candidateName);
-          return (
-            <div className="field" key={q.id}>
-              <label htmlFor={q.id}>{label}{!q.required && " (optional)"}</label>
-              <p className="hint" id={`${q.id}-hint`}>{q.hint}</p>
-              <textarea id={q.id} aria-describedby={`${q.id}-hint`} className="input" required={q.required} maxLength={2000} value={view.answers[q.id] ?? ""}
-                onChange={(e) => { const value = e.target.value; setView((v) => ({ ...v, answers: { ...v.answers, [q.id]: value } })); }} />
-              <Recorder
-                question={label}
-                url={view.recordings[q.id]}
-                onSave={(audio) => actions.saveRecording(q.id, audio)}
-                onSaved={(url, transcript) => setView((v) => {
-                  const typed = v.answers[q.id]?.trim();
-                  const text = [typed, transcript].filter(Boolean).join(" ").slice(0, 2000);
-                  return { ...v, recordings: { ...v.recordings, [q.id]: url }, answers: { ...v.answers, [q.id]: text } };
-                })}
-                onDelete={() => actions.deleteRecording(q.id)}
-                onDeleted={() => setView((v) => ({ ...v, recordings: { ...v.recordings, [q.id]: undefined } }))}
-              />
-            </div>
-          );
-        })}
-        {error && <p className="error" role="alert">{error}</p>}
-        <div className="row">
-          <button className="button" disabled={busy}>{busy ? "Writing your letter…" : "See the letter"}</button>
-          {view.status !== "withdrawn" && <button type="button" className="text-button" disabled={busy} onClick={() => {
-            if (confirm(`Decline this reference? ${name} will see that you declined.`)) run(actions.decline, () => change({ status: "declined" }));
-          }}>Decline this reference</button>}
+    <form className="stack wide" onSubmit={(e) => { e.preventDefault(); next(); }}>
+      {at === 0 && !demo && (
+        <div className="notice stack">
+          {view.status === "withdrawn"
+            ? <p>You took this letter back, and the old links no longer work. You can stop here, or answer again and sign a new one.</p>
+            : <p><strong>{view.candidateName} asked you for a reference.</strong> The role is {view.targetRole}. You&apos;ll see the letter before anyone else does, and {name} will be able to read it once you sign.</p>}
+          {view.highlight && <p>{name}&apos;s note: {view.highlight}</p>}
         </div>
-      </form>
-    </>
+      )}
+      <p className="muted">Question {at + 1} of {screens}</p>
+      {q ? (
+        <>
+          <h1 ref={top} tabIndex={-1} className="question"><label htmlFor={q.id}>{ask(q.label, view.candidateName)}</label></h1>
+          <p id={`${q.id}-hint`}>{demo ? "We've filled this in for you. Change it if you like, or press Next." : `${q.hint}${q.required ? "" : " You can skip this one."}`}</p>
+          <textarea key={q.id} id={q.id} aria-describedby={`${q.id}-hint`} className="input" required={q.required || demo} maxLength={2000} value={view.answers[q.id] ?? ""}
+            onChange={(e) => { const value = e.target.value; setView((v) => ({ ...v, answers: { ...v.answers, [q.id]: value } })); }} />
+          {!demo && (
+            <Recorder
+              key={`${q.id}-recorder`}
+              question={ask(q.label, view.candidateName)}
+              url={view.recordings[q.id]}
+              onSave={(audio) => actions.saveRecording(q.id, audio)}
+              onSaved={(url, transcript) => setView((v) => {
+                const typed = v.answers[q.id]?.trim();
+                const text = [typed, transcript].filter(Boolean).join(" ").slice(0, 2000);
+                return { ...v, recordings: { ...v.recordings, [q.id]: url }, answers: { ...v.answers, [q.id]: text } };
+              })}
+              onDelete={() => actions.deleteRecording(q.id)}
+              onDeleted={() => setView((v) => ({ ...v, recordings: { ...v.recordings, [q.id]: undefined } }))}
+            />
+          )}
+        </>
+      ) : (
+        <>
+          <h1 ref={top} tabIndex={-1} className="question">How should we sign the letter?</h1>
+          <p>Your name and these details go at the bottom.</p>
+          <div className="field"><label htmlFor="title">Your job title</label><input id="title" className="input" required maxLength={80} autoComplete="organization-title" value={view.refereeTitle} onChange={(e) => change({ refereeTitle: e.target.value })} /></div>
+          <div className="field"><label htmlFor="org">Where you worked with {name}</label><input id="org" className="input" required maxLength={80} autoComplete="organization" value={view.refereeOrg} onChange={(e) => change({ refereeOrg: e.target.value })} /></div>
+        </>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="row">
+        <button className="button big" disabled={busy}>{busy ? "Writing your letter…" : last ? "See the letter" : "Next"}</button>
+        {(at > 0 || onLeave) && <button type="button" className="button big quiet" disabled={busy} onClick={() => (at > 0 ? move("answer", at - 1) : onLeave?.())}>Back</button>}
+      </div>
+      {at === 0 && !demo && view.status !== "withdrawn" && <button type="button" className="text-button" disabled={busy} onClick={() => {
+        if (confirm(`Say no to this reference? ${name} will see that you declined.`)) run(actions.decline, () => change({ status: "declined" }));
+      }}>I&apos;d rather not write this</button>}
+    </form>
   );
 }
 

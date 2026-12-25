@@ -14,7 +14,7 @@ export default async function RequestPage() {
         <h1>Ask for a reference</h1>
         {config.isLive
           ? <p>Choose someone who has seen you work and would say yes. It helps to tell them first.</p>
-          : <><p>This copy of Commend is a showcase, so it doesn&apos;t send real requests. The demo has every step.</p><Link className="button" href="/demo">Try the demo</Link></>}
+          : <><p>This site only runs the demo, so you can&apos;t send a real request from here. The demo shows you every step.</p><Link className="button" href="/demo">Try the demo</Link></>}
       </div>
       {config.isLive && <RequestForm emailReady={canEmail()} />}
     </div></div>
