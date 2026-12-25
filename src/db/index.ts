@@ -21,7 +21,7 @@ async function connect(): Promise<Db> {
   if (config.databaseUrl) {
     const [{ default: postgres }, { drizzle }] = await Promise.all([import("postgres"), import("drizzle-orm/postgres-js")]);
     // prepare: false keeps this compatible with pooled connections (Neon, PgBouncer).
-    return drizzle(postgres(config.databaseUrl, { max: 5, prepare: false }), { schema }) as unknown as Db;
+    return drizzle(postgres(config.databaseUrl, { max: 3, idle_timeout: 20, prepare: false }), { schema }) as unknown as Db;
   }
   if (!config.isLive) throw new Error("No database is configured.");
   const [{ PGlite }, { drizzle }] = await Promise.all([import("@electric-sql/pglite"), import("drizzle-orm/pglite")]);

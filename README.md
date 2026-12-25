@@ -53,6 +53,8 @@ To accept real requests, set the values in `.env.example`, then create the table
 ## Known limits
 
 - The request limits (10 a day per IP address, 3 a day per referee) trust the host to set `X-Forwarded-For`.
+- References are deleted after six months by a daily job (`vercel.json`). Another host needs to call `/api/cleanup` once a day.
+- Voice recording is hidden without a Gemini key, because it needs AI to turn speech into text.
 - Recordings live in Postgres, up to 3 MB each. Move them to object storage before heavy use.
 - Students have no account, so a lost private link can't be recovered.
 

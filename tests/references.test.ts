@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const ai = vi.hoisted(() => ({ draftWithAi: vi.fn(), transcribe: vi.fn() }));
 vi.mock("@/lib/ai", () => ai);
 
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { requests } from "@/db/schema";
 import * as refs from "@/server/references";
 import { idFrom, sign } from "@/lib/tokens";
 
@@ -82,6 +85,20 @@ describe("reference requests", () => {
     expect(await refs.deleteRequest(t.student)).toEqual({ ok: true });
     expect(await refs.refereeView(t.referee)).toBeNull();
     expect(await refs.readRecording(t.referee, "work")).toBeNull();
+  });
+  it("hides and deletes references after six months", async () => {
+    const t = await create();
+    const fresh = await create();
+    const id = idFrom(t.student)!;
+    await (await db()).update(requests).set({ createdAt: new Date(Date.now() - 184 * 86_400_000) }).where(eq(requests.id, id));
+    expect(await refs.studentView(t.student)).toBeNull();
+    await refs.deleteExpired();
+    expect(await (await db()).select().from(requests).where(eq(requests.id, id))).toHaveLength(0);
+    expect(await refs.studentView(fresh.student)).not.toBeNull();
+  });
+  it("needs the student's email only when Commend sends the emails", async () => {
+    expect(await refs.createRequest({ ...input(), candidateEmail: undefined }, "no-email")).toMatchObject({ ok: true });
+    expect(await refs.createRequest({ ...input(), candidateEmail: "", delivery: "email" }, "no-email")).toMatchObject({ ok: false });
   });
   it("rejects self-references, links in names and too many requests", async () => {
     expect(await refs.createRequest({ ...input(), refereeEmail: "PRIYA@example.com" }, "a")).toMatchObject({ ok: false });

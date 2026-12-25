@@ -1,4 +1,4 @@
-import { and, count, eq, gt, inArray, or, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { recordings, requests, type RequestRow } from "@/db/schema";
@@ -12,6 +12,9 @@ import type { DraftSentence, LetterView, RefereeView, Result, Status } from "@/l
 
 const OPEN: Status[] = ["invited", "drafted", "withdrawn"];
 export const MAX_AUDIO_BYTES = 3 * 1024 * 1024;
+/** How long a reference is kept. The pages promise "six months". */
+const KEEP_DAYS = 183;
+const expiry = () => new Date(Date.now() - KEEP_DAYS * 86_400_000);
 const AUDIO_TYPES = ["audio/webm", "audio/mp4", "audio/ogg"];
 
 const fail = (error: string) => ({ ok: false as const, error });
@@ -25,14 +28,16 @@ const name = (label: string) =>
 const CreateSchema = z
   .object({
     candidateName: name("your name"),
-    candidateEmail: z.email("Enter your email address.").max(200).toLowerCase(),
+    /** Only needed when Commend sends the emails. */
+    candidateEmail: z.union([z.literal(""), z.email("Enter your email address.").max(200).toLowerCase()]).default(""),
     targetRole: name("the role you're applying for"),
     highlight: z.string().trim().max(400, "Keep your note under 400 characters."),
-    refereeName: name("the referee's name"),
-    refereeEmail: z.email("Enter the referee's email address.").max(200).toLowerCase(),
+    refereeName: name("their name"),
+    refereeEmail: z.email("Enter their email address.").max(200).toLowerCase(),
     delivery: z.enum(["email", "link"]),
   })
-  .refine((v) => v.candidateEmail !== v.refereeEmail, "The referee needs a different email address from yours.");
+  .refine((v) => v.candidateEmail !== v.refereeEmail, "Their email address needs to be different from yours.")
+  .refine((v) => v.delivery === "link" || v.candidateEmail !== "", "Enter your email address.");
 
 const answer = z.string().trim().max(2000, "Keep each answer under 2,000 characters.");
 const AnswerSchema = z.object({
@@ -42,7 +47,7 @@ const AnswerSchema = z.object({
 });
 
 const ApproveSchema = z.object({
-  letter: z.string().trim().min(80, "The letter is too short to send.").max(6000, "Keep the letter under 6,000 characters."),
+  letter: z.string().trim().min(80, "The letter is a bit short. Add a sentence or two.").max(6000, "Keep the letter under 6,000 characters."),
   includeRecordings: z.boolean(),
   contactOk: z.boolean(),
   confirmed: z.literal(true, "Confirm that the letter is true and in your own view."),
@@ -55,7 +60,7 @@ async function find(role: TokenRole, token: string): Promise<RequestRow | null> 
   if (!id || !config.isLive) return null;
   // Student and referee links have a fixed version, so check those before using the database.
   if (role !== "letter" && !verify(role, token)) return null;
-  const [row] = await (await db()).select().from(requests).where(eq(requests.id, id)).limit(1);
+  const [row] = await (await db()).select().from(requests).where(and(eq(requests.id, id), gt(requests.createdAt, expiry()))).limit(1);
   if (!row || (role === "letter" && !verify("letter", token, row.shareVersion))) return null;
   return row;
 }
@@ -85,11 +90,17 @@ export async function createRequest(input: unknown, client: string): Promise<Res
   return { ok: true, token: sign("student", id) };
 }
 
+/** Recordings go with their request. */
+export async function deleteExpired(): Promise<void> {
+  await (await db()).delete(requests).where(lt(requests.createdAt, expiry()));
+}
+
 export async function studentView(token: string) {
   const r = await find("student", token);
   if (!r) return null;
   return {
     status: r.status,
+    deletedOn: new Date(r.createdAt.getTime() + KEEP_DAYS * 86_400_000).toISOString(),
     candidateName: r.candidateName,
     refereeName: r.refereeName,
     refereeEmail: r.refereeEmail,
@@ -153,8 +164,8 @@ export async function approve(token: string, input: unknown): Promise<Result> {
     .set({ letter, includeRecordings, contactOk, status: "approved", approvedAt: new Date() })
     .where(and(eq(requests.id, r.id), eq(requests.status, "drafted")))
     .returning({ id: requests.id });
-  if (!saved.length) return fail("This letter can't be approved now. Reload the page to see its status.");
-  await sendApproved(r, `${config.baseUrl}/request/${sign("student", r.id)}`);
+  if (!saved.length) return fail("This letter can't be signed now. Reload the page to see its status.");
+  if (r.candidateEmail) await sendApproved(r, `${config.baseUrl}/request/${sign("student", r.id)}`);
   return { ok: true };
 }
 

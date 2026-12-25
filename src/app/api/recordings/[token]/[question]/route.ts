@@ -1,3 +1,4 @@
+import { canUseAi } from "@/lib/config";
 import { deleteRecording, MAX_AUDIO_BYTES, readRecording, saveRecording } from "@/server/references";
 
 type Context = { params: Promise<{ token: string; question: string }> };
@@ -24,6 +25,8 @@ export async function GET(request: Request, { params }: Context) {
 
 export async function PUT(request: Request, { params }: Context) {
   const { token, question } = await params;
+  // Recordings only help when they can be turned into text.
+  if (!canUseAi()) return Response.json({ ok: false, error: "Recording is switched off here. Type your answer instead." }, { status: 403 });
   if (Number(request.headers.get("content-length")) > MAX_AUDIO_BYTES) {
     return Response.json({ ok: false, error: "The recording is too long. Keep it under two minutes." }, { status: 413 });
   }

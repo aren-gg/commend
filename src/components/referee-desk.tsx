@@ -24,6 +24,8 @@ interface Props {
   actions: RefereeActions;
   /** Asks only the questions that are already filled in, and leaves out everything optional. */
   demo?: boolean;
+  /** Recording needs AI to turn speech into text. */
+  canRecord?: boolean;
   onStage?: (stage: Stage) => void;
   /** Called when someone goes back from the first question. */
   onLeave?: () => void;
@@ -32,7 +34,7 @@ interface Props {
 const OFFLINE = "That didn't go through. Check your connection and try again.";
 
 /** One question at a time, then the letter to check and sign. */
-export function RefereeDesk({ initial, actions, demo = false, onStage, onLeave }: Props) {
+export function RefereeDesk({ initial, actions, demo = false, canRecord = false, onStage, onLeave }: Props) {
   const [view, setView] = useState(initial);
   const [stage, setStage] = useState<Stage>(initial.status === "drafted" ? "review" : "answer");
   const [at, setAt] = useState(0);
@@ -145,7 +147,7 @@ export function RefereeDesk({ initial, actions, demo = false, onStage, onLeave }
         <div className="notice stack">
           {view.status === "withdrawn"
             ? <p>You took this letter back, and the old links no longer work. You can stop here, or answer again and sign a new one.</p>
-            : <p><strong>{view.candidateName} asked you for a reference.</strong> The role is {view.targetRole}. You&apos;ll see the letter before anyone else does, and {name} will be able to read it once you sign.</p>}
+            : <p><strong>{view.candidateName} asked you for a reference.</strong> The role is {view.targetRole}. You&apos;ll see the letter before anyone else does, and {name} will be able to read it once you sign. Commend deletes it after six months.</p>}
           {view.highlight && <p>{name}&apos;s note: {view.highlight}</p>}
         </div>
       )}
@@ -156,7 +158,7 @@ export function RefereeDesk({ initial, actions, demo = false, onStage, onLeave }
           <p id={`${q.id}-hint`}>{demo ? "We've filled this in for you. Change it if you like, or press Next." : `${q.hint}${q.required ? "" : " You can skip this one."}`}</p>
           <textarea key={q.id} id={q.id} aria-describedby={`${q.id}-hint`} className="input" required={q.required || demo} maxLength={2000} value={view.answers[q.id] ?? ""}
             onChange={(e) => { const value = e.target.value; setView((v) => ({ ...v, answers: { ...v.answers, [q.id]: value } })); }} />
-          {!demo && (
+          {canRecord && (
             <Recorder
               key={`${q.id}-recorder`}
               question={ask(q.label, view.candidateName)}

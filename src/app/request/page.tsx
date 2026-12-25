@@ -13,7 +13,7 @@ export default async function RequestPage() {
       <div className="stack">
         <h1>Ask for a reference</h1>
         {config.isLive
-          ? <p>Choose someone who has seen you work and would say yes. It helps to tell them first.</p>
+          ? <p>Fill this in and you&apos;ll get a link to send to someone who has seen you work. It helps to tell them first.</p>
           : <><p>This site only runs the demo, so you can&apos;t send a real request from here. The demo shows you every step.</p><Link className="button" href="/demo">Try the demo</Link></>}
       </div>
       {config.isLive && <RequestForm emailReady={canEmail()} />}
