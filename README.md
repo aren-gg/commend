@@ -2,6 +2,8 @@
 
 References from people who know your work.
 
+**[Try the live demo](https://commend-app.vercel.app/demo)**
+
 A student asks someone they've worked with for a reference. That person answers up to five questions by typing or talking, edits the letter Commend makes from their answers, and approves it. The student then shares one private link with employers.
 
 ## Try it
