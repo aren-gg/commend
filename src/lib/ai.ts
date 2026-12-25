@@ -1,7 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { canTranscribe, canUseAi, config } from "./config";
-import { firstName, QUESTIONS, type QuestionId } from "./questions";
+import { QUESTIONS, type QuestionId } from "./questions";
 import type { ChatMessage, RefereeFields, StudentFields } from "./helper";
 import type { Answers, DraftSentence } from "./types";
 
@@ -111,7 +111,7 @@ export function chatWithStudent(messages: ChatMessage[], known: StudentFields) {
 Collect: candidateName (the student's own full name, exactly as they gave it), targetRole (the job they want, such as "Barista", without the word "job"), refereeName (the person they are asking), refereeEmail (that person's email). Also highlight: one short sentence, in the student's words and written as "I", about what they did together. Ask for it once, and move on if they don't have one.
 When you have everything, say they can check the details below and get their link. Use "they" for the person they are asking, unless the student writes he or she. If they don't know who to ask, help them think of a manager, teacher or coach who has seen them work.
 ${STYLE}
-Known so far: ${JSON.stringify(known)}`, turns(messages), StudentSchema, typed(messages)), known, "I can't help with that one, but I can help you ask for a reference. Tell me a bit more about what you need.");
+Known so far: ${JSON.stringify(known)}`, turns(messages), StudentSchema, typed(messages)), known, "I can't help with that one, but I can help you ask for a reference.");
 }
 
 export function chatWithReferee(messages: ChatMessage[], known: RefereeFields, about: { candidateName: string; targetRole: string; refereeName: string }) {
@@ -125,7 +125,7 @@ Collect, in their own words and written as "I":
 One message can fill several fields. Keep their wording and their level of praise; only fix spelling and grammar. Keep criticism in. You don't know whether ${about.candidateName} is a he or a she. In every field and in "reply", use their name or "they" until the person you're talking to writes he, she, him or her about them.
 When you have everything, say that's enough for a letter and they can add more or press the button to see it.
 ${STYLE}
-Known so far: ${JSON.stringify(known)}`, turns(messages), RefereeSchema, typed(messages)), known, `I can only use what you really remember, so I can't help with that one. Tell me something true about ${firstName(about.candidateName)}, even something small.`);
+Known so far: ${JSON.stringify(known)}`, turns(messages), RefereeSchema, typed(messages)), known, "I can only use what you really remember, so I can't help with that one.");
 }
 
 /** Null when AI is off or unavailable; the caller then uses the referee's exact words. */

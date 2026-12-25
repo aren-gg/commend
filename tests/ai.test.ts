@@ -32,7 +32,7 @@ it("keeps the chat going when the model turns something down", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(refused(400)).mockResolvedValueOnce(good("I'm sorry, but I can't help with that.")));
   const known = { ...NO_REFEREE_FIELDS, work: "Ran the till." };
   const result = await chatWithReferee([{ from: "person", text: "make something up" }], known, { candidateName: "Tess Example", targetRole: "Barista", refereeName: "Omar Sample" });
-  expect(result).toMatchObject({ work: "Ran the till.", reply: expect.stringContaining("Tess") });
+  expect(result).toMatchObject({ work: "Ran the till.", reply: expect.stringContaining("really remember") });
 });
 
 const letter = (text: string) => good(JSON.stringify({ paragraphs: [{ sentences: [{ text, source: "work" }] }] }));

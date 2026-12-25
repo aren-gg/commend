@@ -25,8 +25,18 @@ export const missing = (fields: Record<string, string>) => Object.keys(fields).f
 const plain = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[’‘]/g, "'");
 const wordsIn = (text: string) => plain(text).match(/[\p{L}\p{N}][\p{L}\p{N}']*/gu) ?? [];
 
+const LONG = new Set(["highlight", "relationship", "work", "moment", "growth", "again"]);
+
+/** How much of the value's wording the person used, from 0 to 1. */
+function overlap(value: string, said: string): number {
+  const known = wordsIn(said);
+  const content = wordsIn(value).filter((w) => w.length > 3);
+  const near = (w: string) => known.some((k) => k === w || (k.length > 3 && k.slice(0, 4) === w.slice(0, 4)));
+  return content.length ? content.filter(near).length / content.length : 1;
+}
+
 /**
- * Keeps a value only if the person really said it, so the AI can't slip in its own facts.
+ * True only if the person really said it, so the AI can't slip in its own facts.
  * Short details must match word for word. Longer answers can have their grammar fixed.
  */
 export function wasSaid(key: string, value: string, said: string): boolean {
@@ -34,10 +44,35 @@ export function wasSaid(key: string, value: string, said: string): boolean {
   const known = new Set(wordsIn(said));
   const used = wordsIn(value);
   if (!used.length) return false;
-  const isLong = ["highlight", "relationship", "work", "moment", "growth", "again"].includes(key);
-  if (!isLong) return used.every((w) => known.has(w));
-  if (used.some((w) => /\d/.test(w) && !known.has(w))) return false;
-  const content = used.filter((w) => w.length > 3);
-  const near = (w: string) => known.has(w) || [...known].some((k) => k.length > 3 && k.slice(0, 4) === w.slice(0, 4));
-  return content.filter(near).length >= content.length * 0.65;
+  if (!LONG.has(key)) return used.every((w) => known.has(w));
+  return !used.some((w) => /\d/.test(w) && !known.has(w)) && overlap(value, said) >= 0.65;
+}
+
+/** The AI's value if the person said it. If it strayed too far, the message it came from. Otherwise nothing. */
+export function ownWords(key: string, value: string, messages: string[]): string {
+  if (!value || wasSaid(key, value, messages.join("\n"))) return value;
+  if (!LONG.has(key)) return "";
+  const [best] = messages.map((text) => ({ text, score: overlap(value, text) })).sort((a, b) => b.score - a.score);
+  return best && best.score >= 0.35 ? best.text : "";
+}
+
+const QUESTIONS: Record<string, string> = {
+  candidateName: "What's your name?",
+  targetRole: "What job are you going for?",
+  refereeName: "Who do you want to ask?",
+  refereeEmail: "What's their email address?",
+  relationship: "How do you know {name}, and for how long?",
+  work: "What did {name} do there?",
+  moment: "Can you remember a time {name} did something well?",
+  refereeTitle: "What was your job title?",
+  refereeOrg: "Where did you work together?",
+};
+
+/** Makes sure the reply asks for something while anything is missing, even if the AI thinks it's finished. */
+export function keepAsking(reply: string, fields: Record<string, string>, name = ""): string {
+  const text = reply.trim().replace(/\s+[–—]\s+/g, ", ");
+  const [next] = missing(fields);
+  if (!next || text.includes("?")) return text;
+  const question = QUESTIONS[next].replace("{name}", name);
+  return /\b(enough|everything|all set|all i need|button|below|draft|ready)\b/i.test(text) ? `Nearly there. ${question}` : `${text} ${question}`;
 }

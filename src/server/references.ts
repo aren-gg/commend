@@ -6,9 +6,9 @@ import { chatWithReferee, chatWithStudent, draftWithAi, transcribe } from "@/lib
 import { canEmail, canUseAi, config } from "@/lib/config";
 import { sendApproved, sendInvite } from "@/lib/email";
 import { domainExists } from "@/lib/email-domain";
-import { MAX_MESSAGE, MAX_MESSAGES, REFEREE_FIELDS, STUDENT_FIELDS, wasSaid, type RefereeFields, type StudentFields } from "@/lib/helper";
+import { MAX_MESSAGE, MAX_MESSAGES, REFEREE_FIELDS, STUDENT_FIELDS, keepAsking, ownWords, type RefereeFields, type StudentFields } from "@/lib/helper";
 import { draftToText, draftVerbatim } from "@/lib/letter";
-import { ask, isQuestionId, QUESTIONS, type QuestionId } from "@/lib/questions";
+import { ask, firstName, isQuestionId, QUESTIONS, type QuestionId } from "@/lib/questions";
 import { looksLikeName, looksLikeText, tidyName, tidyPlace, tidyRole } from "@/lib/tidy";
 import { anonymise, idFrom, newId, sign, verify, type TokenRole } from "@/lib/tokens";
 import type { DraftSentence, LetterView, RefereeView, Result, Status } from "@/lib/types";
@@ -123,10 +123,9 @@ type Reply<F> = Result<{ reply: string; fields: F }>;
 
 /** Takes the AI's fields, except any the person never said. */
 function accept<F extends Record<string, string>>(before: F, answer: F & { reply: string }, messages: z.infer<typeof ChatSchema>): Reply<F> {
-  const said = messages.filter((m) => m.from === "person").map((m) => m.text).join("\n");
+  const said = messages.filter((m) => m.from === "person").map((m) => m.text);
   const fields = Object.fromEntries(Object.keys(before).map((key) => {
-    const value = answer[key].trim();
-    return [key, value && wasSaid(key, value, said) ? value : before[key]];
+    return [key, ownWords(key, answer[key].trim(), said) || before[key]];
   })) as F;
   return answer.reply.trim() ? { ok: true, reply: answer.reply.trim(), fields } : fail(NO_HELPER);
 }
@@ -144,7 +143,7 @@ export async function studentChat(input: unknown, client: string): Promise<Reply
     if (!looksLikeName(f.refereeName)) f.refereeName = "";
     if (!looksLikeText(f.targetRole)) f.targetRole = "";
     if (!z.email().safeParse(f.refereeEmail).success) f.refereeEmail = "";
-    return { ...result, fields: { ...f, candidateName: tidyName(f.candidateName), refereeName: tidyName(f.refereeName), targetRole: tidyRole(f.targetRole) } };
+    return { ...result, reply: keepAsking(result.reply, f), fields: { ...f, candidateName: tidyName(f.candidateName), refereeName: tidyName(f.refereeName), targetRole: tidyRole(f.targetRole) } };
   } catch {
     return fail(NO_HELPER);
   }
@@ -158,7 +157,7 @@ export async function refereeChat(token: string, input: unknown): Promise<Reply<
   const { messages, fields } = parsed.data;
   try {
     const result = accept(fields, await chatWithReferee(messages, fields, r), messages);
-    return result.ok ? { ...result, fields: { ...result.fields, refereeTitle: tidyRole(result.fields.refereeTitle), refereeOrg: tidyPlace(result.fields.refereeOrg) } } : result;
+    return result.ok ? { ...result, reply: keepAsking(result.reply, result.fields, firstName(r.candidateName)), fields: { ...result.fields, refereeTitle: tidyRole(result.fields.refereeTitle), refereeOrg: tidyPlace(result.fields.refereeOrg) } } : result;
   } catch {
     return fail(NO_HELPER);
   }

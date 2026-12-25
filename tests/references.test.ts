@@ -126,7 +126,7 @@ describe("the helper", () => {
   const reply = { ...NO_STUDENT_FIELDS, reply: "Thanks!" };
   it("keeps what the person said and drops what the AI made up", async () => {
     ai.chatWithStudent.mockResolvedValue({ ...reply, candidateName: "tess example", refereeName: "Omar Sample", refereeEmail: "omar@guess.com" });
-    expect(await refs.studentChat(said("im tess example"), "one")).toEqual({ ok: true, reply: "Thanks!", fields: { ...NO_STUDENT_FIELDS, candidateName: "Tess Example" } });
+    expect(await refs.studentChat(said("im tess example"), "one")).toEqual({ ok: true, reply: "Thanks! What job are you going for?", fields: { ...NO_STUDENT_FIELDS, candidateName: "Tess Example" } });
   });
   it("fails gently when the AI is down, and stops at the daily limit", async () => {
     ai.chatWithStudent.mockRejectedValueOnce(new Error("busy"));

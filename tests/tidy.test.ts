@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { wasSaid } from "@/lib/helper";
+import { keepAsking, NO_REFEREE_FIELDS, ownWords, wasSaid } from "@/lib/helper";
 import { looksLikeName, looksLikeText, tidyName, tidyPlace, tidyRole } from "@/lib/tidy";
 
 describe("names", () => {
@@ -31,5 +31,20 @@ describe("wasSaid", () => {
     expect(wasSaid("moment", "The card machine died and she wrote 40 orders by hand.", said)).toBe(false);
     expect(wasSaid("refereeOrg", "Corner Bakery", said)).toBe(false);
     expect(wasSaid("refereeEmail", "omar@example.com", said)).toBe(false);
+  });
+});
+
+describe("when the AI strays", () => {
+  const said = ["great, hard worker", "lol ok. i ran the cafe, maria did weekends for abt a year"];
+  it("keeps the person's own message instead of a loose rewording", () => {
+    expect(ownWords("relationship", "I managed Maria at the cafe for approximately twelve months, a full year.", said)).toBe(said[1]);
+    expect(ownWords("moment", "Increased revenue through excellent leadership.", said)).toBe("");
+    expect(ownWords("refereeOrg", "Costa", said)).toBe("");
+  });
+  it("asks for what's missing even if the AI says it's done", () => {
+    const fields = { ...NO_REFEREE_FIELDS, relationship: "a", moment: "b", refereeTitle: "c", refereeOrg: "d" };
+    expect(keepAsking("That's enough for a letter – press the button.", fields, "Maria")).toBe("Nearly there. What did Maria do there?");
+    expect(keepAsking("Got it.", fields, "Maria")).toBe("Got it. What did Maria do there?");
+    expect(keepAsking("That's enough for a letter.", { ...fields, work: "e" }, "Maria")).toBe("That's enough for a letter.");
   });
 });
