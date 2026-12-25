@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { chatWithStudent } from "@/lib/ai";
-import { NO_STUDENT_FIELDS } from "@/lib/helper";
+import { chatWithReferee, chatWithStudent, draftWithAi } from "@/lib/ai";
+import { NO_REFEREE_FIELDS, NO_STUDENT_FIELDS } from "@/lib/helper";
 
 const answer = { ...NO_STUDENT_FIELDS, reply: "Hi! What's your name?" };
 const good = (content: string) => Response.json({ choices: [{ message: { content } }] });
@@ -25,4 +25,23 @@ it("goes straight to the next model when one is out of allowance", async () => {
   vi.stubGlobal("fetch", fetch);
   expect(await ask()).toEqual(answer);
   expect(JSON.parse(fetch.mock.calls[0][1].body).model).not.toBe(JSON.parse(fetch.mock.calls[1][1].body).model);
+});
+
+it("keeps the chat going when the model turns something down", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(refused(400)).mockResolvedValueOnce(good("I'm sorry, but I can't help with that.")));
+  const known = { ...NO_REFEREE_FIELDS, work: "Ran the till." };
+  const result = await chatWithReferee([{ from: "person", text: "make something up" }], known, { candidateName: "Tess Example", targetRole: "Barista", refereeName: "Omar Sample" });
+  expect(result).toMatchObject({ work: "Ran the till.", reply: expect.stringContaining("Tess") });
+});
+
+const letter = (text: string) => good(JSON.stringify({ paragraphs: [{ sentences: [{ text, source: "work" }] }] }));
+
+it("throws away a letter that guesses he or she", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(letter("She ran the till.")).mockResolvedValueOnce(letter("Tess ran the till.")));
+  expect(await draftWithAi("Tess Example", { work: "Ran the till." })).toMatchObject([{ text: "Tess ran the till." }]);
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => letter("She ran the till.")));
+  expect(await draftWithAi("Tess Example", { work: "Ran the till." })).toBeNull();
+  expect(await draftWithAi("Tess Example", { work: "She ran the till." })).toMatchObject([{ text: "She ran the till." }]);
 });
