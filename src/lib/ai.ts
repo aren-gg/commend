@@ -20,31 +20,47 @@ const DRAFT_RULES = `You edit a real referee's answers into the body of a refere
 
 type Turn = { role: "user" | "assistant"; content: string };
 
+/** Says what went wrong without the text of the message, which can hold what someone typed. */
+class AiError extends Error {
+  constructor(readonly status: number, code: unknown) {
+    super(`HTTP ${status} ${typeof code === "string" ? code.slice(0, 60) : ""}`.trim());
+  }
+}
+
+async function askModel<T>(model: string, system: string, messages: Turn[], schema: z.ZodType<T>, strict: boolean): Promise<T> {
+  const shape = z.toJSONSchema(schema);
+  const rules = strict ? system : `${system}\n\nAnswer with one JSON object and nothing else. It must match this schema: ${JSON.stringify(shape)}`;
+  const response = await fetch(`${config.aiUrl}/chat/completions`, {
+    method: "POST",
+    signal: AbortSignal.timeout(12_000),
+    headers: { Authorization: `Bearer ${config.aiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model,
+      temperature: 0.2,
+      reasoning_effort: "low",
+      max_completion_tokens: 2000,
+      messages: [{ role: "system", content: rules }, ...messages],
+      ...(strict ? { response_format: { type: "json_schema", json_schema: { name: "reply", strict: true, schema: shape } } } : {}),
+    }),
+  });
+  if (!response.ok) throw new AiError(response.status, (await response.json().catch(() => null))?.error?.code);
+  const content: string = (await response.json()).choices[0].message.content ?? "";
+  return schema.parse(JSON.parse(content.slice(content.indexOf("{"), content.lastIndexOf("}") + 1)));
+}
+
 /** Tries each model in turn, so one busy model doesn't stop anyone. Throws if none of them answers. */
 async function askAi<T>(system: string, messages: Turn[], schema: z.ZodType<T>): Promise<T> {
   let failure: unknown = new Error("No AI model is configured.");
   for (const model of config.aiModels) {
-    try {
-      const response = await fetch(`${config.aiUrl}/chat/completions`, {
-        method: "POST",
-        signal: AbortSignal.timeout(12_000),
-        headers: { Authorization: `Bearer ${config.aiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model,
-          temperature: 0.2,
-          reasoning_effort: "low",
-          max_completion_tokens: 2000,
-          messages: [{ role: "system", content: system }, ...messages],
-          response_format: { type: "json_schema", json_schema: { name: "reply", strict: true, schema: z.toJSONSchema(schema) } },
-        }),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const body = await response.json();
-      return schema.parse(JSON.parse(body.choices[0].message.content));
-    } catch (error) {
-      failure = error;
-      // Never log the message itself: it can hold what someone typed.
-      console.warn(`AI model ${model} failed:`, error instanceof Error && /^HTTP \d+$/.test(error.message) ? error.message : error instanceof Error ? error.name : "unknown");
+    // Groq sometimes refuses a strict reply with a 400, so ask the same model again without that mode.
+    for (const strict of [true, false]) {
+      try {
+        return await askModel(model, system, messages, schema, strict);
+      } catch (error) {
+        failure = error;
+        console.warn(`AI model ${model} failed (${strict ? "strict" : "plain"}):`, error instanceof AiError ? error.message : error instanceof Error ? error.name : "unknown");
+        if (error instanceof AiError ? error.status !== 400 : error instanceof Error && error.name === "TimeoutError") break;
+      }
     }
   }
   throw failure;
