@@ -63,9 +63,10 @@ button, input, textarea { font: inherit; color: inherit; }
 
 /* Sentences and their margin notes */
 .annotated { display: grid; grid-template-columns: minmax(0, 1fr) 13.5rem; gap: 2rem; }
-.sentence { padding: 0.05em 0; cursor: pointer; box-decoration-break: clone; -webkit-box-decoration-break: clone; border-bottom: 1px dashed var(--line); }
+/* Each sentence is its own block, so the highlight and dashed line run its full width. */
+.sentence { display: inline-block; padding: 0.1em 0; border: 0; border-bottom: 1px dashed var(--line); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .sentence:hover { border-bottom-color: var(--ink); }
-.sentence[aria-pressed="true"] { background: linear-gradient(transparent 12%, var(--mark) 12% 88%, transparent 88%); border-bottom-color: transparent; }
+.sentence[aria-pressed="true"] { background: var(--mark); border-bottom-color: transparent; }
 .note { align-self: start; position: sticky; top: 1.5rem; padding-left: 1rem; border-left: 2px solid var(--ink); }
 .note-q { font-size: 0.875rem; line-height: 1.4; color: var(--muted); }
 .note-a { margin-top: 0.5rem; color: var(--ink); font: 400 1.75rem/1.05 var(--hand); overflow-wrap: anywhere; }

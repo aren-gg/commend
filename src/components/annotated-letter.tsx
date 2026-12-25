@@ -27,11 +27,9 @@ export function AnnotatedLetter({ letter, draft, answers, candidateName, childre
           <p key={i}>
             {sentences.map((sentence, j) => (
               <Fragment key={j}>
-                {/* A span, because buttons can't wrap mid-line like text. */}
-                <span role="button" tabIndex={0} className="sentence" aria-pressed={active === `${i}-${j}`} onClick={() => setActive(`${i}-${j}`)}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActive(`${i}-${j}`); } }}>
+                <button type="button" className="sentence" aria-pressed={active === `${i}-${j}`} onClick={() => setActive(`${i}-${j}`)}>
                   {sentence.text}
-                </span>{" "}
+                </button>{" "}
               </Fragment>
             ))}
           </p>
