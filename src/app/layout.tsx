@@ -30,8 +30,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <main>{children}</main>
         <footer className="site-footer">
           <div className="wrap">
-            <p>Commend doesn&apos;t check who people are or where they worked.</p>
-            <p>Started as a team hackathon project.</p>
+            <p>© {new Date().getFullYear()} Commend. All rights reserved.</p>
+            <a href="https://github.com/aren-gg/commend">See the code on GitHub</a>
           </div>
         </footer>
       </body>

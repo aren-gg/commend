@@ -67,7 +67,6 @@ export function Demo() {
             <p>You worked for {referee} at a library last summer. Now you&apos;re applying for a job, and you&apos;d like {referee} to say a few words about you.</p>
             <div className="message"><p>Hi {referee}, I&apos;m applying for a design job. Could you write me a reference about the booking form I fixed last summer?</p><p className="hand">{student}</p></div>
             <button className="button big" onClick={() => go(1)}>Send it to {referee}</button>
-            <p className="muted">This is only practice. Nothing gets sent, and the people are made up.</p>
           </div>
         )}
         {(step === 1 || step === 2) && <RefereeDesk demo initial={START} actions={actions} onStage={(stage) => go(stage === "review" ? 2 : 1)} onLeave={() => go(0)} />}

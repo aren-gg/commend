@@ -43,7 +43,6 @@ button, input, textarea { font: inherit; color: inherit; }
 .site-header nav a { padding-block: 0.6rem; }
 .site-footer { background: var(--air); color: var(--text); font-size: 0.9375rem; }
 .site-footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75rem 3rem; padding-block: 2rem; }
-.site-footer p { max-width: 58ch; }
 
 /* Buttons */
 .button { display: inline-flex; align-items: center; justify-content: center; min-height: 3rem; padding: 0.65rem 1.35rem; border: 1.5px solid var(--ink); border-radius: 4px; background: var(--ink); color: var(--sheet); font-weight: 600; text-decoration: none; cursor: pointer; }
@@ -85,17 +84,17 @@ button, input, textarea { font: inherit; color: inherit; }
 .hero-copy h1 { font-size: clamp(2.5rem, 1.7rem + 2.4vw, 3.5rem); text-wrap: wrap; }
 .hero-copy { padding-top: clamp(0rem, 3vw, 2.5rem); }
 .lead { font-size: 1.25rem; line-height: 1.5; max-width: 38ch; }
-.hero-letter figcaption { margin-top: 1rem; font-size: 0.9375rem; color: var(--muted); }
+.hero-letter .note { position: static; } /* Keeps the note off the postmark while scrolling. */
 .hero-letter .postmark { position: absolute; right: 2.5rem; bottom: 2.75rem; width: 11rem; }
 .hero-letter .annotated { grid-template-columns: minmax(0, 1fr) 11.5rem; gap: 1.5rem; }
 .hero-letter .letter { font-size: 1.0625rem; }
 .section { padding-block: clamp(3.5rem, 7vw, 6rem); }
-.route { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 3rem; }
-.route li { position: relative; padding: 2.5rem 2rem 0 0; border-top: 2px dashed var(--ink); }
-.route li::before { content: ""; position: absolute; top: -11px; left: 0; width: 20px; height: 20px; border: 2px solid var(--ink); border-radius: 50%; background: var(--sheet); }
-.route li:last-child { border-top-color: transparent; }
-.route li:last-child::before { border-color: var(--post); background: var(--post); }
-.route p { margin-top: 0.75rem; max-width: 34ch; }
+
+.ask { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 2.5rem clamp(2rem, 5vw, 5rem); align-items: start; }
+.ask .message { display: grid; gap: 1em; padding: clamp(1.25rem, 3vw, 2.25rem); overflow-wrap: anywhere; }
+.ask .button { justify-self: start; }
+.ask [role="status"] { min-height: 1.55em; }
+mark { padding: 0 0.2em; background: var(--mark); color: inherit; }
 
 /* App pages */
 .page { padding-block: clamp(2.5rem, 5vw, 4.5rem); }
@@ -151,17 +150,13 @@ h1:focus, .demo-top p:focus { outline: none; }
 .demo-end { margin-top: 3rem; }
 
 @media (max-width: 60rem) {
-  .hero .wrap, .letter-layout { grid-template-columns: minmax(0, 1fr); }
+  .hero .wrap, .letter-layout, .ask { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 44rem) {
   .annotated, .hero-letter .annotated { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
   .note.margin { display: none; }
   .note.inline { display: block; position: static; margin: 0.75rem 0 1rem; }
   .note-a { font-size: 1.5rem; }
-  .route { grid-template-columns: 1fr; margin-left: 0.6rem; }
-  .route li, .route li:last-child { border-top: 0; border-left: 2px dashed var(--ink); padding: 0 0 2.25rem 2rem; }
-  .route li:last-child { border-left-color: transparent; padding-bottom: 0; }
-  .route li::before { top: 0.2rem; left: -11px; }
   .pair { grid-template-columns: 1fr; }
   .button.big { width: 100%; }
   .hero-letter .postmark { position: static; width: 10rem; margin-top: 1.25rem; }
